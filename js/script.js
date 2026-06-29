@@ -722,6 +722,7 @@ function deleteMember(idx) {
 const modalOverlay = document.getElementById('modalOverlay');
 const addMemberModal = document.getElementById('addMemberModal');
 const memberDetailsModal = document.getElementById('memberDetailsModal');
+const adminLoginModal = document.getElementById('adminLoginModal');
 
 function openModal(modal) {
   modalOverlay.classList.add('active');
@@ -755,20 +756,58 @@ function showMemberDetails(name) {
 document.querySelectorAll('.modal-close').forEach(btn => btn.addEventListener('click', closeAllModals));
 modalOverlay?.addEventListener('click', (e) => { if (e.target === modalOverlay) closeAllModals(); });
 
-/* ====== ADMIN AUTH ====== */
-const ADMIN_PASSWORD = 'IcareAfy@2026';
-let isAuthorized = sessionStorage.getItem('jokaAdminAuth') === 'true';
+/* ====== ADMIN AUTH (Firebase) ====== */
+let isAuthorized = false;
+let authInitialized = false;
+
+function initFirebaseAuth() {
+  if (authInitialized || !fbAuth) return;
+  authInitialized = true;
+
+  fbAuth.onAuthStateChanged(function(user) {
+    isAuthorized = !!user;
+    const loginBtn = document.getElementById('adminLoginBtn');
+    const logoutBtn = document.getElementById('adminLogoutBtn');
+    if (loginBtn) loginBtn.style.display = user ? 'none' : '';
+    if (logoutBtn) logoutBtn.style.display = user ? '' : 'none';
+    if (user && editMode) {
+      renderContributionDashboard();
+    }
+    if (!user && editMode) {
+      editMode = false;
+      const btn = document.getElementById('editToggleBtn');
+      const hint = document.getElementById('editHint');
+      if (btn) { btn.innerHTML = '<i class="fas fa-pen"></i> Edit'; btn.classList.remove('editing'); }
+      if (hint) hint.style.display = 'none';
+      renderContributionDashboard();
+    }
+  });
+}
 
 function authorizeAdmin() {
   if (isAuthorized) return true;
-  const pwd = prompt('Enter admin password to edit contributions:');
-  if (pwd === ADMIN_PASSWORD) {
-    isAuthorized = true;
-    sessionStorage.setItem('jokaAdminAuth', 'true');
-    return true;
-  }
-  if (pwd !== null) showToast('Incorrect password. Access denied.');
+  if (!fbAuth) { showToast('Firebase Auth not initialized'); return false; }
+  adminLogin();
   return false;
+}
+
+function adminLogin() {
+  const provider = new firebase.auth.GoogleAuthProvider();
+  fbAuth.signInWithPopup(provider)
+    .then(function() {
+      showToast('Logged in successfully');
+    })
+    .catch(function(error) {
+      if (error.code !== 'auth/popup-closed-by-user') {
+        showToast('Login failed: ' + error.message);
+      }
+    });
+}
+
+function adminLogout() {
+  fbAuth.signOut().then(function() {
+    showToast('Logged out');
+  });
 }
 
 /* ====== EDIT MODE ====== */
@@ -1087,6 +1126,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Edit toggle
   document.getElementById('editToggleBtn')?.addEventListener('click', toggleEditMode);
+
+  // Admin Auth
+  initFirebaseAuth();
+  document.getElementById('adminLoginBtn')?.addEventListener('click', function() {
+    authorizeAdmin();
+  });
+  document.getElementById('adminLogoutBtn')?.addEventListener('click', adminLogout);
 
   // Add Member
   document.getElementById('addMemberBtn')?.addEventListener('click', () => {

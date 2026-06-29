@@ -24,10 +24,12 @@ const firebaseConfig = {
 };
 
 let fbDb = null;
+let fbAuth = null;
 
 if (firebaseConfig.apiKey && firebaseConfig.databaseURL) {
   firebase.initializeApp(firebaseConfig);
   fbDb = firebase.database();
+  fbAuth = firebase.auth();
   console.log('Firebase initialized for cloud sync');
 } else {
   console.log('Firebase not configured — using localStorage only');

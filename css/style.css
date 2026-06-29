@@ -622,6 +622,13 @@ img { max-width: 100%; display: block; }
   border: 2px solid var(--border); background: var(--bg);
   font-family: var(--font); outline: none; margin-bottom: 20px;
 }
+.form-row input {
+  width: 100%; padding: 12px; border-radius: var(--radius-sm);
+  border: 2px solid var(--border); background: var(--bg);
+  font-family: var(--font); outline: none; margin-bottom: 20px;
+  transition: var(--transition);
+}
+.form-row input:focus { border-color: var(--primary); }
 
 /* Details Modal Specifics */
 .details-summary {

@@ -201,6 +201,9 @@
                     <div class="dashboard-header">
                         <h3><i class="fas fa-table"></i> Joka Mwaga — 2026 Contributions</h3>
                         <div class="dashboard-actions">
+                            <button class="btn-icon" id="adminLoginBtn" title="Admin login"><i class="fas fa-sign-in-alt"></i> Login</button>
+                            <button class="btn-icon" id="adminLogoutBtn" title="Admin logout" style="display:none"><i class="fas fa-sign-out-alt"></i> Logout</button>
+                            <span style="border-left:1px solid var(--border);margin:0 4px;"></span>
                             <button class="btn-icon" id="addMemberBtn" title="Add new member"><i class="fas fa-plus"></i> Add Member</button>
                             <button class="btn-icon" id="editToggleBtn" title="Edit contributions"><i class="fas fa-pen"></i> Edit</button>
                             <button class="btn-icon" id="shareWABtn" title="Share as WhatsApp image"><i class="fab fa-whatsapp"></i> Share</button>
@@ -511,6 +514,18 @@
                 </div>
             </div>
         </div>
+
+        <!-- Admin Login Modal -->
+        <div class="modal" id="adminLoginModal">
+            <div class="modal-header">
+                <h3><i class="fas fa-lock"></i> Admin Login</h3>
+                <button class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body" style="text-align:center;">
+                <p style="margin-bottom:20px;color:var(--text-light);">Sign in with your Google account to manage contributions.</p>
+                <button class="btn btn-primary" style="width:100%;" onclick="adminLogin()"><i class="fab fa-google"></i> Sign in with Google</button>
+            </div>
+        </div>
     </div>
 
     <!-- ====== LIGHTBOX ====== -->
@@ -527,6 +542,7 @@
     <!-- ====== SCRIPTS ====== -->
     <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-auth-compat.js"></script>
     <script src="js/firebase-config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
