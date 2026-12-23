@@ -731,6 +731,26 @@ img { max-width: 100%; display: block; }
 .tab-content { display: none; animation: fadeIn 0.5s ease; }
 .tab-content.active { display: block; }
 
+/* ====== CONTRIBUTION YEAR SWITCHER ====== */
+.year-switcher {
+  display: flex; align-items: center; justify-content: center;
+  gap: 10px; flex-wrap: wrap; margin: -30px auto 28px;
+}
+.year-switcher label {
+  font-weight: 600; color: var(--text-light); font-size: 0.9rem;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.year-switcher label i { color: var(--primary); }
+.year-switcher select {
+  padding: 10px 18px; border-radius: 50px;
+  border: 2px solid var(--border); background: var(--bg-card);
+  color: var(--text); font-family: var(--font);
+  font-weight: 600; font-size: 0.95rem;
+  cursor: pointer; outline: none; transition: var(--transition);
+}
+.year-switcher select:hover,
+.year-switcher select:focus { border-color: var(--primary); color: var(--primary); }
+
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 
 /* ====== LEADERSHIP CONTACT CARD ====== */
@@ -946,7 +966,7 @@ img { max-width: 100%; display: block; }
   .navbar, .hero, .hero-cta, .hero-stats, .about-grid, .steps-grid,
   .section-header, .finances-summary, .charts-row, .table-container,
   .member-search, .members-grid, .announcements-container, .gallery-grid,
-  .contact-grid, .footer, .dashboard-actions, .dashboard-legend,
+  .contact-grid, .footer, .dashboard-actions, .dashboard-legend, .year-switcher,
   .gallery, #contact, #announcements, #gallery, #members, #about,
   #how-it-works, #finances, .toast, .edit-hint { display: none !important; }
 

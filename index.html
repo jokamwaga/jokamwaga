@@ -142,6 +142,12 @@
                 <p class="section-desc">A centralized, easy-to-use hub for all group finances. Switch between tabs to see the overview, update payments, or view history.</p>
             </div>
 
+            <!-- Contribution Year Switcher -->
+            <div class="year-switcher">
+                <label for="contributionYear"><i class="fas fa-calendar-alt"></i> Contribution Year</label>
+                <select id="contributionYear" title="Switch contribution year"></select>
+            </div>
+
             <!-- Tab Navigation -->
             <div class="tabs-nav">
                 <button class="tab-btn active" data-tab="summary-tab"><i class="fas fa-chart-pie"></i> Overview</button>
@@ -156,7 +162,7 @@
                         <i class="fas fa-piggy-bank"></i>
                         <h3>Total Contributions <i class="fas fa-info-circle help-hint" title="All the money we have saved together so far."></i></h3>
                         <span class="finance-amount" id="totalContributions">KES 0</span>
-                        <p>Lifetime member contributions</p>
+                        <p>Member contributions in <span id="summaryYearLabel">2026</span></p>
                     </div>
                     <div class="finance-card">
                         <i class="fas fa-chart-line"></i>
@@ -195,11 +201,11 @@
                 <div class="contrib-dashboard" id="contribDashboardWrap">
                     <div class="print-header">
                         <h2>Joka Mwaga Self Help Group</h2>
-                        <p>Member Contributions Statement — 2026</p>
+                        <p>Member Contributions Statement — <span id="printYear">2026</span></p>
                         <p class="print-date">Generated: <span id="printDate"></span></p>
                     </div>
                     <div class="dashboard-header">
-                        <h3><i class="fas fa-table"></i> Joka Mwaga — 2026 Contributions</h3>
+                        <h3><i class="fas fa-table"></i> Joka Mwaga — <span id="contribYearHeading">2026</span> Contributions</h3>
                         <div class="dashboard-actions">
                             <button class="btn-icon" id="adminLoginBtn" title="Admin login"><i class="fas fa-sign-in-alt"></i> Login</button>
                             <button class="btn-icon" id="adminLogoutBtn" title="Admin logout" style="display:none"><i class="fas fa-sign-out-alt"></i> Logout</button>
@@ -220,22 +226,8 @@
                     </div>
                     <div class="table-responsive" id="captureArea">
                         <table class="contrib-table" id="contribDashboard">
-                            <thead>
-                                <tr>
-                                    <th>#</th>
-                                    <th>Name</th>
-                                    <th>Reg <i class="fas fa-info-circle help-hint" title="A one-time fee to join our family pot."></i><br><small>50</small></th>
-                                    <th>May<br><small>200</small></th>
-                                    <th>Jun<br><small>200</small></th>
-                                    <th>Jul<br><small>200</small></th>
-                                    <th>Aug<br><small>200</small></th>
-                                    <th>Sep<br><small>200</small></th>
-                                    <th>Oct<br><small>200</small></th>
-                                    <th>Nov<br><small>200</small></th>
-                                    <th>Dec<br><small>200</small></th>
-                                    <th>Total</th>
-                                    <th>Status</th>
-                                </tr>
+                            <thead id="contribTableHead">
+                                <!-- JS fills this (columns change with the year) -->
                             </thead>
                             <tbody id="contribDashboardBody">
                                 <!-- JS fills this -->
@@ -248,7 +240,7 @@
             <!-- Tab Content: History -->
             <div class="tab-content" id="history-tab">
                 <div class="table-container">
-                    <h3>Recent Transactions</h3>
+                    <h3>Recent Transactions (<span id="transactionsYear">2026</span>)</h3>
                     <div class="table-responsive">
                         <table class="transactions-table" id="transactionsTable">
                             <thead>
@@ -448,7 +440,7 @@
                 </div>
             </div>
             <div class="footer-bottom">
-                <p>&copy; 2026 Joka Mwaga Self Help Group. All rights reserved.</p>
+                <p>&copy; <span id="footerYear">2026</span> Joka Mwaga Self Help Group. All rights reserved.</p>
             </div>
         </div>
     </footer>

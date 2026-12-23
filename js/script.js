@@ -48,9 +48,17 @@ function saveMembers(data) {
 
 let members = loadMembers();
 
-// Per-member contribution records (KES)
-const monthLabels = ['may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const monthDisplay = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Per-member contribution records (KES), grouped by contribution year.
+// Every year keeps its own table, while the member list and member numbers
+// stay the same across years.
+const ALL_MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const ALL_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FIRST_YEAR = 2026;
+const FIRST_YEAR_START_MONTH = 4; // May (0-based): the group started in May 2026
+
+// Describe the currently selected year. Refreshed by setupYear().
+let monthLabels = [];
+let monthDisplay = [];
 const DEFAULT_CONTRIBS = [
   { no: 1,  name: "Felix Odhiambo",   reg: 50, may: 200, jun: 0, jul: 0, aug: 0, sep: 0, oct: 0, nov: 0, dec: 0 },
   { no: 2,  name: "Lilian Onudi",     reg: 50, may: 200, jun: 0, jul: 0, aug: 0, sep: 0, oct: 0, nov: 0, dec: 0 },
@@ -78,24 +86,217 @@ const DEFAULT_CONTRIBS = [
   { no: 24, name: "Beryl Awino",      reg: 50, may: 200, jun: 0, jul: 0, aug: 0, sep: 0, oct: 0, nov: 0, dec: 0 },
 ];
 
+const DEFAULT_CONTRIBS_BY_YEAR = { [FIRST_YEAR]: DEFAULT_CONTRIBS };
+
+function getMonthsForYear(year) {
+  // 2026 started in May; every later year runs January to December.
+  const startMonth = Number(year) === FIRST_YEAR ? FIRST_YEAR_START_MONTH : 0;
+  return {
+    startMonth,
+    keys: ALL_MONTH_KEYS.slice(startMonth),
+    display: ALL_MONTH_NAMES.slice(startMonth),
+  };
+}
+
+// Firebase can hand back array-like objects (numeric keys) instead of arrays.
+function toContribArray(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (keys.length && keys.every(k => /^\d+$/.test(k))) {
+      return keys.sort((a, b) => Number(a) - Number(b)).map(k => value[k]);
+    }
+  }
+  return null;
+}
+
+// Accepts both shapes:
+//   old: [ { no, name, reg, may, jun, ... } ]
+//   new: { "2026": [ ... ], "2027": [ ... ] }
+function normalizeContribsData(raw) {
+  if (!raw) return null;
+  if (Array.isArray(raw)) return { [FIRST_YEAR]: raw };
+  if (typeof raw !== 'object') return null;
+
+  // New shape: 4-digit year keys, each holding a list of member rows.
+  const out = {};
+  Object.keys(raw).forEach(k => {
+    if (!/^\d{4}$/.test(k)) return;
+    const rows = toContribArray(raw[k]);
+    if (rows) out[parseInt(k, 10)] = rows;
+  });
+  if (Object.keys(out).length) return out;
+
+  // Old shape stored as a numeric-key object (Firebase style).
+  const legacy = toContribArray(raw);
+  if (legacy && legacy.every(v => v && typeof v === 'object' && 'name' in v)) {
+    return { [FIRST_YEAR]: legacy };
+  }
+  return null;
+}
+
 function loadContribs() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY_CONTRIBS);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const normalized = normalizeContribsData(parsed);
+      if (normalized) {
+        // Upgrade the old single-year array once, then keep the new shape.
+        if (Array.isArray(parsed)) {
+          localStorage.setItem(STORAGE_KEY_CONTRIBS, JSON.stringify(normalized));
+        }
+        return normalized;
+      }
+    }
   } catch (e) {}
-  return JSON.parse(JSON.stringify(DEFAULT_CONTRIBS));
+  return JSON.parse(JSON.stringify(DEFAULT_CONTRIBS_BY_YEAR));
 }
 
-function saveContribs(data) {
-  localStorage.setItem(STORAGE_KEY_CONTRIBS, JSON.stringify(data));
+function saveContribs() {
+  localStorage.setItem(STORAGE_KEY_CONTRIBS, JSON.stringify(contribsData));
   if (fbDb) {
-    fbDb.ref('jokaMwaga/contribs').set(data).catch(function(e) {
+    fbDb.ref('jokaMwaga/contribs').set(contribsData).catch(function(e) {
       console.warn('Firebase save failed (contribs):', e);
     });
   }
 }
 
-let memberContribs = loadContribs();
+let contribsData = loadContribs();
+let memberContribs = []; // always points at contribsData[selectedYear]
+
+/* ====== CONTRIBUTION YEARS ====== */
+const STORAGE_KEY_SELECTED_YEAR = 'jokaMwaga_selectedYear';
+
+function makeContribRecord(no, name, year) {
+  const record = { no, name, reg: 0 };
+  getMonthsForYear(year).keys.forEach(k => { record[k] = 0; });
+  return record;
+}
+
+function buildEmptyYear(year) {
+  return members.map((m, i) => makeContribRecord(i + 1, m.name, year));
+}
+
+// Make sure every current member has a row in this year (members are shared
+// across years, so a year can never lose a member just because it is new).
+function reconcileYear(year) {
+  const rows = contribsData[year];
+  if (!rows) return false;
+  let changed = false;
+  members.forEach((m, i) => {
+    if (!rows.some(c => c.name === m.name)) {
+      rows.push(makeContribRecord(i + 1, m.name, year));
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+// Member numbers come from the shared member list, so #7 is #7 in every year.
+function normalizeMemberNumbers() {
+  const order = {};
+  members.forEach((m, i) => { order[m.name] = i + 1; });
+  Object.keys(contribsData).forEach(y => {
+    contribsData[y].forEach(c => {
+      if (order[c.name]) c.no = order[c.name];
+    });
+  });
+}
+
+function getAvailableYears() {
+  const years = new Set(Object.keys(contribsData).map(Number));
+  const now = new Date().getFullYear();
+  years.add(now);
+  years.add(now + 1); // lets you open next year's books before January
+  return Array.from(years).sort((a, b) => a - b);
+}
+
+function loadSelectedYear() {
+  const saved = parseInt(localStorage.getItem(STORAGE_KEY_SELECTED_YEAR), 10);
+  if (!isNaN(saved) && contribsData[saved]) return saved;
+  const now = new Date().getFullYear();
+  if (contribsData[now]) return now;
+  const years = Object.keys(contribsData).map(Number).sort((a, b) => a - b);
+  return years.length ? years[years.length - 1] : now;
+}
+
+let selectedYear = loadSelectedYear();
+
+function setupYear(year, persist) {
+  if (!contribsData[year]) {
+    contribsData[year] = buildEmptyYear(year);
+    if (persist) saveContribs();
+  } else if (reconcileYear(year) && persist) {
+    saveContribs();
+  }
+
+  selectedYear = year;
+  memberContribs = contribsData[year];
+
+  const cfg = getMonthsForYear(year);
+  monthLabels = cfg.keys;
+  monthDisplay = cfg.display;
+  currentMonthIdx = getCurrentMonthIdx();
+  localStorage.setItem(STORAGE_KEY_SELECTED_YEAR, String(year));
+}
+
+function refreshAllViews() {
+  renderYearSelector();
+  renderYearLabels();
+  renderContribTableHead();
+  renderMembers();
+  renderContributionDashboard();
+  updateFinancialSummaryFromContribs();
+  updateTransactionsFromContribs();
+  initCharts();
+}
+
+function applyYear(year) {
+  setupYear(parseInt(year, 10), true);
+  refreshAllViews();
+}
+
+function renderYearSelector() {
+  const sel = document.getElementById('contributionYear');
+  if (!sel) return;
+  sel.innerHTML = getAvailableYears().map(y =>
+    `<option value="${y}"${y === selectedYear ? ' selected' : ''}>${y}</option>`
+  ).join('');
+}
+
+function renderYearLabels() {
+  const set = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+  set('chartYear', selectedYear);
+  set('printYear', selectedYear);
+  set('contribYearHeading', selectedYear);
+  set('summaryYearLabel', selectedYear);
+  set('transactionsYear', selectedYear);
+  set('footerYear', new Date().getFullYear());
+}
+
+function renderContribTableHead() {
+  const thead = document.getElementById('contribTableHead');
+  if (!thead) return;
+  thead.innerHTML = `<tr>
+    <th>#</th>
+    <th>Name</th>
+    <th>Reg <i class="fas fa-info-circle help-hint" title="A one-time fee to join our family pot."></i><br><small>50</small></th>
+    ${monthLabels.map((l, i) => `<th>${monthDisplay[i]}<br><small>200</small></th>`).join('')}
+    <th>Total</th>
+    <th>Status</th>
+  </tr>`;
+}
+
+function getLifetimeTotal() {
+  return Object.keys(contribsData).reduce((sum, y) => {
+    return sum + contribsData[y].reduce((s, m) =>
+      s + (m.reg || 0) + ALL_MONTH_KEYS.reduce((ms, k) => ms + (m[k] || 0), 0), 0);
+  }, 0);
+}
 
 /* ====== FIREBASE SYNC ====== */
 async function syncFromFirebase() {
@@ -114,19 +315,27 @@ async function syncFromFirebase() {
     }
 
     if (snapContribs.exists()) {
-      memberContribs = snapContribs.val();
-      localStorage.setItem(STORAGE_KEY_CONTRIBS, JSON.stringify(memberContribs));
-      changed = true;
+      const raw = snapContribs.val();
+      const normalized = normalizeContribsData(raw);
+      if (normalized) {
+        contribsData = normalized;
+        localStorage.setItem(STORAGE_KEY_CONTRIBS, JSON.stringify(contribsData));
+        // Upgrade the old single-year array to the year-grouped shape.
+        if (Array.isArray(raw)) {
+          fbDb.ref('jokaMwaga/contribs').set(contribsData).catch(function(){});
+        }
+        changed = true;
+      }
     } else {
-      fbDb.ref('jokaMwaga/contribs').set(memberContribs).catch(function(){});
+      fbDb.ref('jokaMwaga/contribs').set(contribsData).catch(function(){});
     }
 
     if (changed) {
-      updateFinancialSummaryFromContribs();
-      updateTransactionsFromContribs();
-      renderMembers();
-      renderContributionDashboard();
-      initCharts();
+      normalizeMemberNumbers();
+      const years = Object.keys(contribsData).map(Number).sort((a, b) => a - b);
+      const yearToShow = contribsData[selectedYear] ? selectedYear : (years[years.length - 1] || new Date().getFullYear());
+      setupYear(yearToShow, false);
+      refreshAllViews();
     }
   } catch (e) {
     console.warn('Firebase sync failed, using localStorage:', e);
@@ -226,7 +435,7 @@ function initCharts() {
   const fontColor = isDark ? '#aaa' : '#5a5a7a';
 
   const monthlyData = monthLabels.map(l => memberContribs.reduce((sum, m) => sum + (m[l] || 0), 0));
-  const totalSaved = memberContribs.reduce((sum, m) => sum + m.reg + monthLabels.reduce((s, l) => s + (m[l] || 0), 0), 0);
+  const totalSaved = getLifetimeTotal();
 
   // Contributions Chart (bar)
   const ctx1 = document.getElementById('contributionsChart');
@@ -375,7 +584,9 @@ function renderMembers(filter = '') {
   let progress = 0, friendlyStatus = "New Joiner", statusClass = "badge-new", isActive = true;
 
   if (contrib) {
-    const yearlyTarget = 50 + (monthLabels.length * 200);
+    // Registration is a one-time joining fee, expected in the first year.
+    const regTarget = selectedYear <= FIRST_YEAR ? 50 : 0;
+    const yearlyTarget = regTarget + (monthLabels.length * 200);
     const paid = contrib.reg + monthLabels.reduce((s, l) => s + (contrib[l] || 0), 0);
     progress = Math.min(Math.round((paid / yearlyTarget) * 100), 100);
 
@@ -415,7 +626,7 @@ function renderMembers(filter = '') {
 
         <div class="member-progress-wrap">
           <div class="member-progress-header">
-            <span>Yearly Progress</span>
+            <span>${selectedYear} Progress</span>
             <span>${progress}%</span>
           </div>
           <div class="member-progress-bar">
@@ -451,7 +662,7 @@ async function shareMemberCard(event, name) {
     });
     
     const link = document.createElement('a');
-    link.download = `${name.replace(/\s+/g, '_')}_Status_2026.png`;
+    link.download = `${name.replace(/\s+/g, '_')}_Status_${selectedYear}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
     
@@ -466,27 +677,26 @@ async function shareMemberCard(event, name) {
 /* ====== CONTRIBUTION DASHBOARD ====== */
 function getCurrentMonthIdx() {
   const now = new Date();
-  const month = now.getMonth(); // 0-11
-  const year = now.getFullYear();
-  
-  if (year < 2026) return -1;
-  if (year > 2026) return 7; // Dec 2026
+  const { startMonth, keys } = getMonthsForYear(selectedYear);
 
-  // Our months start from May (index 4)
-  const idx = month - 4;
-  return Math.max(-1, Math.min(idx, 7));
+  if (now.getFullYear() < selectedYear) return -1; // year has not started
+  if (now.getFullYear() > selectedYear) return keys.length - 1; // past year
+
+  const idx = now.getMonth() - startMonth;
+  return Math.max(-1, Math.min(idx, keys.length - 1));
 }
 
-const currentMonthIdx = getCurrentMonthIdx(); 
+let currentMonthIdx = -1;
+setupYear(selectedYear, false);
 
 function renderContributionDashboard() {
   const tbody = document.getElementById('contribDashboardBody');
   if (!tbody) return;
 
   let grandTotalReg = 0, grandOverall = 0;
-  const monthsTotalArr = [0, 0, 0, 0, 0, 0, 0, 0];
+  const monthsTotalArr = new Array(monthLabels.length).fill(0);
 
-  tbody.innerHTML = memberContribs.map(m => {
+  tbody.innerHTML = memberContribs.map((m, rowIdx) => {
     const monthsTotal = monthLabels.reduce((sum, l, i) => {
       const a = m[l] || 0;
       monthsTotalArr[i] += a;
@@ -497,11 +707,11 @@ function renderContributionDashboard() {
     grandOverall += memberTotal;
     const status = getMemberStatus(m);
 
-    return `<tr data-idx="${m.no - 1}">
+    return `<tr data-idx="${rowIdx}">
       <td>${m.no}</td>
       <td>
         <strong>${m.name}</strong>
-        ${editMode ? `<i class="fas fa-trash-alt delete-btn" onclick="deleteMember(${m.no - 1})"></i>` : ''}
+        ${editMode ? `<i class="fas fa-trash-alt delete-btn" onclick="deleteMember(${rowIdx})"></i>` : ''}
       </td>
       <td class="cell-reg" data-field="reg">${renderCell(m.reg, 'reg', -1)}</td>
       ${monthLabels.map((l, idx) => `<td class="cell-month" data-field="${l}">${renderCell(m[l] || 0, l, idx)}</td>`).join('')}
@@ -530,6 +740,17 @@ function renderCell(amount, field, idx) {
 }
 
 function getMemberStatus(m) {
+  // Before the year starts: nothing is due, so nobody is behind.
+  if (currentMonthIdx < 0) {
+    const anyPaid = monthLabels.some(l => (m[l] || 0) > 0);
+    return {
+      label: anyPaid ? 'Ahead' : 'New',
+      class: anyPaid ? 'badge-ahead' : 'badge-new',
+      isActive: true,
+      missedMonths: 0,
+    };
+  }
+
   let missedMonths = 0;
   // Count missed months BEFORE the current month
   for (let i = 0; i < currentMonthIdx; i++) {
@@ -599,26 +820,24 @@ function animateStat(elementId, target, isCurrency = false) {
 }
 
 function updateFinancialSummaryFromContribs() {
-  const total = memberContribs.reduce((sum, m) => {
-    return sum + m.reg + monthLabels.reduce((s, l) => s + (m[l] || 0), 0);
-  }, 0);
-  
+  const lifetimeTotal = getLifetimeTotal();
+  const yearTotal = memberContribs.reduce((sum, m) =>
+    sum + (m.reg || 0) + monthLabels.reduce((s, l) => s + (m[l] || 0), 0), 0);
+
   const activeMonths = monthLabels.filter(l => memberContribs.some(m => (m[l] || 0) > 0)).length;
 
-  // Update Finances Section (with animation)
-  animateStat('totalContributions', total, true);
+  // Overview card follows the selected year...
+  animateStat('totalContributions', yearTotal, true);
   animateStat('emergencyFund', 0, true);
 
-  const activeMembersCount = memberContribs.filter(m => getMemberStatus(m).isActive).length;
-
-  // Update Hero Stats (with animation)
-  animateStat('statMembers', activeMembersCount);
+  // ...while the hero and group goal show the whole pot.
+  animateStat('statMembers', members.length);
   animateStat('statMonths', activeMonths);
-  animateStat('statTotalSaved', total);
+  animateStat('statTotalSaved', lifetimeTotal);
 
   // --- FAMILY SNAPSHOT UPDATES ---
   const GOAL = 50000;
-  const goalPercent = Math.min(Math.round((total / GOAL) * 100), 100);
+  const goalPercent = Math.min(Math.round((lifetimeTotal / GOAL) * 100), 100);
   
   const goalBarFill = document.getElementById('goalBarFill');
   const goalPercentText = document.getElementById('goalPercentText');
@@ -667,8 +886,8 @@ function updateFinancialSummaryFromContribs() {
   // Impact Statement
   const impactStatement = document.getElementById('impactStatement');
   if (impactStatement) {
-    if (total < 5000) impactStatement.textContent = "With our current savings, we're building enough power to support small family milestones!";
-    else if (total < 15000) impactStatement.textContent = "We're growing! This pot could soon help us start a small family project together.";
+    if (lifetimeTotal < 5000) impactStatement.textContent = "With our current savings, we're building enough power to support small family milestones!";
+    else if (lifetimeTotal < 15000) impactStatement.textContent = "We're growing! This pot could soon help us start a small family project together.";
     else impactStatement.textContent = "Our power is real! We are now in a position to discuss our first group investment opportunities.";
   }
 }
@@ -676,16 +895,23 @@ function updateFinancialSummaryFromContribs() {
 /* ====== MEMBER MANAGEMENT ====== */
 function addMember(name, role) {
   if (!authorizeAdmin()) return;
+  if (members.some(m => m.name.toLowerCase() === name.toLowerCase())) {
+    showToast('A member with that name already exists.');
+    return;
+  }
 
   const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 3);
   const newMember = { name, role, initials, active: true };
   members.push(newMember);
   saveMembers(members);
 
-  const newNo = memberContribs.length + 1;
-  const newContrib = { no: newNo, name, reg: 0, may: 0, jun: 0, jul: 0, aug: 0, sep: 0, oct: 0, nov: 0, dec: 0 };
-  memberContribs.push(newContrib);
-  saveContribs(memberContribs);
+  // Add the member to every year so the roster and numbering stay shared.
+  const newNo = members.length;
+  Object.keys(contribsData).forEach(y => {
+    contribsData[y].push(makeContribRecord(newNo, name, parseInt(y, 10)));
+  });
+  normalizeMemberNumbers();
+  saveContribs();
 
   renderMembers();
   renderContributionDashboard();
@@ -698,17 +924,23 @@ function addMember(name, role) {
 
 function deleteMember(idx) {
   if (!authorizeAdmin()) return;
-  const name = memberContribs[idx].name;
+  const target = memberContribs[idx];
+  if (!target) return;
+  const name = target.name;
   if (!confirm(`Are you sure you want to remove ${name} from the group? This will delete all their contribution records.`)) return;
 
-  // Remove from members list
+  // Remove from the shared members list
   members = members.filter(m => m.name !== name);
   saveMembers(members);
 
-  // Remove from contribs and re-index
-  memberContribs.splice(idx, 1);
-  memberContribs.forEach((m, i) => m.no = i + 1);
-  saveContribs(memberContribs);
+  // Remove from every year, keeping the arrays in place so memberContribs
+  // stays a valid reference to the selected year.
+  Object.keys(contribsData).forEach(y => {
+    const i = contribsData[y].findIndex(c => c.name === name);
+    if (i !== -1) contribsData[y].splice(i, 1);
+  });
+  normalizeMemberNumbers();
+  saveContribs();
 
   renderMembers();
   renderContributionDashboard();
@@ -738,7 +970,7 @@ function showMemberDetails(name) {
   const contrib = memberContribs.find(c => c.name === name);
   if (!contrib) return;
 
-  document.getElementById('detailsMemberName').textContent = name;
+  document.getElementById('detailsMemberName').textContent = `${name} — ${selectedYear}`;
   const status = getMemberStatus(contrib);
   document.getElementById('detailsStatus').textContent = status.label;
   
@@ -848,7 +1080,7 @@ function finishEdit(idx, field, input, parent) {
   let val = parseInt(input.value);
   if (isNaN(val) || val < 0) val = 0;
   memberContribs[idx][field] = val;
-  saveContribs(memberContribs);
+  saveContribs();
   renderContributionDashboard();
   updateFinancialSummaryFromContribs();
   updateTransactionsFromContribs();
@@ -893,7 +1125,7 @@ async function shareAsImage() {
       logging: false,
     });
     const link = document.createElement('a');
-    link.download = 'JokaMwaga_Contributions_2026.png';
+    link.download = `JokaMwaga_Contributions_${selectedYear}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
     showToast('Image downloaded! Share it on WhatsApp.');
@@ -908,7 +1140,7 @@ async function shareAsImage() {
 /* ====== PRINT PDF ====== */
 function printToPDF() {
   const originalTitle = document.title;
-  document.title = 'Joka Mwaga - Contributions 2026';
+  document.title = `Joka Mwaga - Contributions ${selectedYear}`;
   // Brief flash to ensure table is rendered
   setTimeout(() => {
     window.print();
@@ -920,40 +1152,52 @@ function printToPDF() {
 function resetContribs() {
   if (!authorizeAdmin()) return;
   if (!confirm('Reset all member and contribution data to defaults? This cannot be undone.')) return;
-  
-  memberContribs = JSON.parse(JSON.stringify(DEFAULT_CONTRIBS));
-  saveContribs(memberContribs);
-  
+
+  contribsData = { [FIRST_YEAR]: JSON.parse(JSON.stringify(DEFAULT_CONTRIBS)) };
   members = JSON.parse(JSON.stringify(DEFAULT_MEMBERS));
   saveMembers(members);
+  saveContribs();
 
-  renderMembers();
-  renderContributionDashboard();
-  updateFinancialSummaryFromContribs();
-  updateTransactionsFromContribs();
   if (editMode) toggleEditMode();
+  applyYear(FIRST_YEAR);
   showToast('All data reset to defaults.');
 }
 
-/* Rebuild transactions from contribs */
+/* Rebuild transactions from the selected year's contribs */
 function updateTransactionsFromContribs() {
-  const regTotal = memberContribs.reduce((s, m) => s + m.reg, 0);
-  const mayTotal = memberContribs.reduce((s, m) => s + (m.may || 0), 0);
-  const junTotal = memberContribs.reduce((s, m) => s + (m.jun || 0), 0);
-  const julTotal = memberContribs.reduce((s, m) => s + (m.jul || 0), 0);
-  const mayPayers = memberContribs.filter(m => (m.may || 0) > 0).length;
-  const partialMay = memberContribs.some(m => m.may > 0 && m.may < 200);
+  const year = selectedYear;
+  const { startMonth } = getMonthsForYear(year);
+  const pad = n => String(n).padStart(2, '0');
+  const rows = [];
 
-  transactions = [
-    { date: "2026-05-30", type: "Contribution", desc: `Registration fees (${memberContribs.length} members @ KES 50)`, amount: regTotal, status: "Completed" },
-    { date: "2026-05-30", type: "Contribution", desc: `May contributions (${mayPayers} members${partialMay ? ', 1 partial' : ''})`, amount: mayTotal, status: "Completed" },
-  ];
-  if (junTotal > 0) {
-    transactions.push({ date: "2026-06-01", type: "Contribution", desc: "June contributions (advance/prepaid)", amount: junTotal, status: "Completed" });
+  const regTotal = memberContribs.reduce((s, m) => s + (m.reg || 0), 0);
+  if (regTotal > 0) {
+    const regPayers = memberContribs.filter(m => (m.reg || 0) > 0).length;
+    rows.push({
+      date: `${year}-${pad(startMonth + 1)}-01`,
+      type: "Contribution",
+      desc: `Registration fees (${regPayers} members)`,
+      amount: regTotal,
+      status: "Completed"
+    });
   }
-  if (julTotal > 0) {
-    transactions.push({ date: "2026-07-01", type: "Contribution", desc: "July contributions (advance/prepaid)", amount: julTotal, status: "Completed" });
-  }
+
+  monthLabels.forEach((l, i) => {
+    const monthTotal = memberContribs.reduce((s, m) => s + (m[l] || 0), 0);
+    if (monthTotal > 0) {
+      const payers = memberContribs.filter(m => (m[l] || 0) > 0).length;
+      const partial = memberContribs.some(m => (m[l] || 0) > 0 && (m[l] || 0) < 200);
+      rows.push({
+        date: `${year}-${pad(startMonth + i + 1)}-01`,
+        type: "Contribution",
+        desc: `${monthDisplay[i]} contributions (${payers} members${partial ? ', partial' : ''})`,
+        amount: monthTotal,
+        status: "Completed"
+      });
+    }
+  });
+
+  transactions = rows;
   renderTransactions();
 }
 
@@ -1086,13 +1330,14 @@ function showToast(message) {
 
 /* ====== INIT ====== */
 document.addEventListener('DOMContentLoaded', () => {
-  updateFinancialSummaryFromContribs();
-  updateTransactionsFromContribs();
-  renderMembers();
-  renderContributionDashboard();
+  refreshAllViews();
   renderAnnouncements();
   renderGallery();
-  initCharts();
+
+  // Contribution year switcher
+  document.getElementById('contributionYear')?.addEventListener('change', (e) => {
+    applyYear(e.target.value);
+  });
 
   // Trigger counter animation when hero stats come into view
   const heroStats = document.querySelector('.hero-stats');
