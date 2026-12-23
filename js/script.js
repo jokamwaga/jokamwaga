@@ -55,6 +55,7 @@ const ALL_MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 
 const ALL_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FIRST_YEAR = 2026;
 const FIRST_YEAR_START_MONTH = 4; // May (0-based): the group started in May 2026
+const YEAR_HORIZON = 2030; // plan future years up to here in the year selector
 
 // Describe the currently selected year. Refreshed by setupYear().
 let monthLabels = [];
@@ -207,8 +208,8 @@ function normalizeMemberNumbers() {
 function getAvailableYears() {
   const years = new Set(Object.keys(contribsData).map(Number));
   const now = new Date().getFullYear();
-  years.add(now);
-  years.add(now + 1); // lets you open next year's books before January
+  const last = Math.max(now + 1, YEAR_HORIZON);
+  for (let y = FIRST_YEAR; y <= last; y++) years.add(y); // continuous from the founding year
   return Array.from(years).sort((a, b) => a - b);
 }
 
