@@ -55,7 +55,7 @@ const ALL_MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 
 const ALL_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FIRST_YEAR = 2026;
 const FIRST_YEAR_START_MONTH = 4; // May (0-based): the group started in May 2026
-const YEAR_HORIZON = 2030; // plan future years up to here in the year selector
+const MAX_SELECTABLE_YEAR = 2100; // sanity cap for manually opened years
 
 // Describe the currently selected year. Refreshed by setupYear().
 let monthLabels = [];
@@ -206,10 +206,12 @@ function normalizeMemberNumbers() {
 }
 
 function getAvailableYears() {
+  // Data-driven: every year with records, plus the current and next year.
+  // Anything further is opened explicitly with the "New Year" button.
   const years = new Set(Object.keys(contribsData).map(Number));
   const now = new Date().getFullYear();
-  const last = Math.max(now + 1, YEAR_HORIZON);
-  for (let y = FIRST_YEAR; y <= last; y++) years.add(y); // continuous from the founding year
+  years.add(now);
+  years.add(now + 1);
   return Array.from(years).sort((a, b) => a - b);
 }
 
@@ -1338,6 +1340,17 @@ document.addEventListener('DOMContentLoaded', () => {
   // Contribution year switcher
   document.getElementById('contributionYear')?.addEventListener('change', (e) => {
     applyYear(e.target.value);
+  });
+  document.getElementById('addYearBtn')?.addEventListener('click', () => {
+    const answer = prompt('Which year do you want to open?', String(selectedYear + 1));
+    if (answer === null) return;
+    const year = parseInt(answer, 10);
+    if (isNaN(year) || year < FIRST_YEAR || year > MAX_SELECTABLE_YEAR) {
+      showToast(`Enter a year between ${FIRST_YEAR} and ${MAX_SELECTABLE_YEAR}.`);
+      return;
+    }
+    applyYear(year);
+    showToast(`${year} is ready for contributions.`);
   });
 
   // Trigger counter animation when hero stats come into view
